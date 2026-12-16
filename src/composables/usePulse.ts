@@ -1,11 +1,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import messages, { type Language, type MessageKey } from '../locales/messages'
+import messages, { batteryUnavailable, type Language, type MessageKey } from '../locales/messages'
 
-interface HeartRateCharacteristic extends EventTarget { value: DataView | null; startNotifications(): Promise<this> }
+interface HeartRateCharacteristic extends EventTarget { value: DataView | null; startNotifications(): Promise<this>; readValue(): Promise<DataView> }
 interface HeartRateService { getCharacteristic(uuid: string): Promise<HeartRateCharacteristic> }
 interface HeartRateGatt { connected: boolean; connect(): Promise<{ getPrimaryService(uuid: string): Promise<HeartRateService> }>; disconnect(): void }
 interface HeartRateDevice extends EventTarget { name?: string; gatt?: HeartRateGatt }
-interface HeartRateBluetooth { requestDevice(options: { filters: { services: string[] }[] }): Promise<HeartRateDevice> }
+interface HeartRateBluetooth { requestDevice(options: { filters: { services: string[] }[]; optionalServices: string[] }): Promise<HeartRateDevice> }
 function detectLanguage(): Language {
   const stored = localStorage.getItem('pulse-language')
   if (stored === 'zh-CN' || stored === 'en' || stored === 'ja') return stored
@@ -25,12 +25,14 @@ export function usePulse() {
   const values = ref<number[]>([])
   const points = ref<number[]>(Array(60).fill(0))
   const device = ref<HeartRateDevice | null>(null)
+  const batteryLevel = ref<number | null>(null)
   const connected = ref(false)
   const connecting = ref(false)
   const toast = ref('')
   let timer = 0
   let toastTimer = 0
   let characteristic: HeartRateCharacteristic | null = null
+  let batteryCharacteristic: HeartRateCharacteristic | null = null
   const t = (key: MessageKey) => messages[lang.value][key] || messages.en[key]
   const dateText = computed(() => `${t('date')} · ${now.value.toLocaleDateString(lang.value, { year:'numeric', month:'long', day:'numeric', weekday:'long' })}`)
   const average = computed(() => values.value.length ? Math.round(values.value.reduce((a,b)=>a+b,0)/values.value.length) : null)
@@ -61,16 +63,44 @@ export function usePulse() {
     const flags = data.getUint8(0)
     paint(flags & 1 ? data.getUint16(1, true) : data.getUint8(1))
   }
+  function onBatteryLevel(event: Event) {
+    const data = (event.target as HeartRateCharacteristic).value
+    if (!data || data.byteLength < 1) return
+    const level = data.getUint8(0)
+    batteryLevel.value = level <= 100 ? level : null
+  }
   async function connect() {
     if (connected.value) { device.value?.gatt?.disconnect(); return }
     if (!('bluetooth' in navigator)) { showToast(t('noBluetooth')); return }
     connecting.value = true
     try {
       const bluetooth = (navigator as Navigator & { bluetooth: HeartRateBluetooth }).bluetooth
-      device.value = await bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
-      device.value.addEventListener('gattserverdisconnected', () => { connected.value = false; characteristic = null })
+      device.value = await bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }], optionalServices: ['battery_service'] })
+      device.value.addEventListener('gattserverdisconnected', () => {
+        connected.value = false
+        characteristic?.removeEventListener('characteristicvaluechanged', onRate)
+        batteryCharacteristic?.removeEventListener('characteristicvaluechanged', onBatteryLevel)
+        characteristic = null
+        batteryCharacteristic = null
+        batteryLevel.value = null
+      })
       const server = await device.value.gatt!.connect()
       const service = await server.getPrimaryService('heart_rate')
+      batteryLevel.value = null
+      try {
+        const batteryService = await server.getPrimaryService('battery_service')
+        batteryCharacteristic = await batteryService.getCharacteristic('battery_level')
+        const value = await batteryCharacteristic.readValue()
+        if (value.byteLength > 0) {
+          const level = value.getUint8(0)
+          batteryLevel.value = level <= 100 ? level : null
+        }
+        await batteryCharacteristic.startNotifications()
+        batteryCharacteristic.addEventListener('characteristicvaluechanged', onBatteryLevel)
+      } catch (error) {
+        batteryLevel.value = null
+        if ((error as Error).name !== 'NotFoundError') showToast(batteryUnavailable[lang.value])
+      }
       characteristic = await service.getCharacteristic('heart_rate_measurement')
       await characteristic.startNotifications()
       characteristic.addEventListener('characteristicvaluechanged', onRate)
@@ -85,6 +115,11 @@ export function usePulse() {
     setLanguage(detectLanguage())
     timer = window.setInterval(() => { now.value = new Date() }, 1000)
   })
-  onUnmounted(() => { window.clearInterval(timer); window.clearTimeout(toastTimer); characteristic?.removeEventListener('characteristicvaluechanged', onRate) })
-  return { lang, t, now, dateText, bpm, average, maximum, zoneKey, zoneName, points, linePath, areaPath, device, connected, connecting, toast, setLanguage, connect }
+  onUnmounted(() => {
+    window.clearInterval(timer)
+    window.clearTimeout(toastTimer)
+    characteristic?.removeEventListener('characteristicvaluechanged', onRate)
+    batteryCharacteristic?.removeEventListener('characteristicvaluechanged', onBatteryLevel)
+  })
+  return { lang, t, now, dateText, bpm, average, maximum, zoneKey, zoneName, points, linePath, areaPath, device, batteryLevel, connected, connecting, toast, setLanguage, connect }
 }

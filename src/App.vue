@@ -100,7 +100,7 @@ function chooseLanguage(value: Language) { pulse.setLanguage(value); menuOpen.va
       </section>
       <section class="card device">
         <div class="device-icon">♥</div>
-        <div><b>{{ pulse.device.value?.name || pulse.t('deviceNone') }}</b>
+        <div class="device-details"><b>{{ pulse.device.value?.name || pulse.t('deviceNone') }}</b><span v-if="pulse.batteryLevel.value !== null" class="battery-level" :aria-label="`${pulse.t('battery')}: ${pulse.batteryLevel.value}%`">{{ pulse.batteryLevel.value }}% {{ pulse.t('battery') }}</span>
           <p>{{ pulse.t('service') }}</p>
         </div>
       </section>
