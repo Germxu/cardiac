@@ -1,8 +1,12 @@
 # Pulse Heart Rate Monitor
 
-A real-time heart rate dashboard built with Vue 3 and Web Bluetooth. Connect a compatible Bluetooth heart rate monitor to view heart rate trends, average and maximum readings, and heart rate zones. Battery level is also displayed when the device exposes the Bluetooth Battery Service.
+A real-time heart rate dashboard built with Web Bluetooth. Connect a compatible Bluetooth heart rate monitor to view heart rate trends, average and maximum readings, and heart rate zones.
 
-<!-- A minimal web application for real-time heart rate monitoring using the Web Bluetooth API. Track heart rate, HRV (Heart Rate Variability), and device statistics from BLE heart rate monitors. -->
+ **picture-in-picture mode.**
+
+Live demo: [Pulse Heart Rate Monitor](https://cardiac-pulse.vercel.app).
+
+ <!-- The application also displays HRV (Heart Rate Variability) and device statistics. -->
 
 ## Requirements
 
